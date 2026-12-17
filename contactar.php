@@ -85,7 +85,7 @@ $telefone = limpar($_POST['telefone'] ?? '', 30);
 $mensagem = mb_substr(trim(strip_tags((string) ($_POST['mensagem'] ?? ''))), 0, 3000);
 $consent  = ($_POST['consentimento'] ?? '') === 'sim';
 
-$permitidos = ['Websites', 'Redes sociais', 'Google', 'E-mail marketing', 'Anúncios', 'Design', 'Ainda não sei'];
+$permitidos = ['Websites', 'Redes sociais', 'Google', 'E-mail marketing', 'Anúncios', 'Design', 'Formação e consultoria', 'Ainda não sei'];
 $servicos = [];
 if (!empty($_POST['servicos']) && is_array($_POST['servicos'])) {
     foreach ($_POST['servicos'] as $s) {
