@@ -741,7 +741,8 @@ mark.todo { background: var(--orange); color: var(--black); padding: 0 6px; font
   .form__row { grid-template-columns: 1fr; }
   .form__submit { justify-self: stretch; text-align: center; }
   .contact__aside { position: static; text-align: center; }
-  .contact__list a, .contact__static { justify-content: center; text-align: left; }
+  .contact__list { width: fit-content; margin: 0 auto; }
+  .contact__list a, .contact__static { text-align: left; }
   .next li { text-align: left; }
 
   /* Serviços: cartões que deslizam para o lado */
