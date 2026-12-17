@@ -1,7 +1,7 @@
 <?php
 /*
  * Base Online — envio do formulário de contacto
- * Funciona em alojamento cPanel com PHP (função mail()).
+ * Funciona em alojamento cPanel com PHP. Envia por SMTP (a função mail() está desligada na webhs).
  *
  * ANTES DE PUBLICAR, confirma as duas linhas abaixo:
  *  - DESTINO: o e-mail onde queres receber os contactos.
@@ -11,6 +11,14 @@
 const DESTINO   = 'diogo@baseonline.pt';
 const REMETENTE = 'site@baseonline.pt';
 const ASSUNTO   = 'Novo contacto pelo site Base Online';
+
+/*
+ * O envio é feito por SMTP, com a conta site@baseonline.pt.
+ * A palavra-passe NÃO fica aqui (o repositório é público): fica num ficheiro
+ * fora da pasta do site, criado à mão no cPanel:
+ *   /home/diogogar/config/smtp.php
+ */
+const CONFIG_SMTP = '/home/diogogar/config/smtp.php';
 
 /* Limites de proteção contra spam */
 const TEMPO_MINIMO   = 3;   // segundos mínimos para preencher o formulário
@@ -107,15 +115,8 @@ $corpo .= "------------------------\n";
 $corpo .= "Enviado a " . date('d/m/Y H:i') . " | Consentimento RGPD: sim\n";
 
 $assunto = '=?UTF-8?B?' . base64_encode(ASSUNTO . ($empresa !== '' ? " | $empresa" : " | $nome")) . '?=';
-$nomeRemetente = '=?UTF-8?B?' . base64_encode('Site Base Online') . '?=';
 
-$cabecalhos  = "From: $nomeRemetente <" . REMETENTE . ">\r\n";
-$cabecalhos .= "Reply-To: $email\r\n";
-$cabecalhos .= "MIME-Version: 1.0\r\n";
-$cabecalhos .= "Content-Type: text/plain; charset=UTF-8\r\n";
-$cabecalhos .= "Content-Transfer-Encoding: 8bit\r\n";
-
-$enviado = mail(DESTINO, $assunto, $corpo, $cabecalhos, '-f' . REMETENTE);
+$enviado = enviar_smtp(DESTINO, $assunto, $corpo, $email);
 
 if ($enviado) {
     $registos[] = time();
@@ -124,3 +125,75 @@ if ($enviado) {
 }
 
 responder(false, 'Não foi possível enviar agora. Tenta de novo ou fala comigo pelo WhatsApp.', $ajax);
+
+
+/* ---------- Envio por SMTP (sem bibliotecas externas) ---------- */
+function smtp_ler($fp) {
+    $resposta = '';
+    while (($linha = fgets($fp, 515)) !== false) {
+        $resposta .= $linha;
+        if (strlen($linha) < 4 || $linha[3] === ' ') { break; }
+    }
+    return $resposta;
+}
+
+function smtp_cmd($fp, $comando, $esperado) {
+    if ($comando !== null) { fwrite($fp, $comando . "\r\n"); }
+    $resposta = smtp_ler($fp);
+    if ((int) substr($resposta, 0, 3) !== $esperado) {
+        throw new Exception('SMTP: esperado ' . $esperado . ', recebido: ' . trim($resposta));
+    }
+    return $resposta;
+}
+
+function enviar_smtp($para, $assunto, $corpo, $responderPara) {
+    if (!is_file(CONFIG_SMTP)) {
+        error_log('Formulário: falta o ficheiro ' . CONFIG_SMTP);
+        return false;
+    }
+    $cfg = require CONFIG_SMTP; // devolve ['host','port','user','pass']
+    $host = $cfg['host'] ?? 'ssl://mail.baseonline.pt';
+    $port = (int) ($cfg['port'] ?? 465);
+
+    $ctx = stream_context_create(['ssl' => ['verify_peer' => true, 'verify_peer_name' => true]]);
+    $fp = @stream_socket_client($host . ':' . $port, $errno, $errstr, 15, STREAM_CLIENT_CONNECT, $ctx);
+    if (!$fp) {
+        error_log("Formulário: ligação SMTP falhou ($errno) $errstr");
+        return false;
+    }
+    stream_set_timeout($fp, 15);
+
+    try {
+        smtp_cmd($fp, null, 220);
+        smtp_cmd($fp, 'EHLO baseonline.pt', 250);
+        smtp_cmd($fp, 'AUTH LOGIN', 334);
+        smtp_cmd($fp, base64_encode($cfg['user']), 334);
+        smtp_cmd($fp, base64_encode($cfg['pass']), 235);
+        smtp_cmd($fp, 'MAIL FROM:<' . REMETENTE . '>', 250);
+        smtp_cmd($fp, 'RCPT TO:<' . $para . '>', 250);
+        smtp_cmd($fp, 'DATA', 354);
+
+        $nomeRemetente = '=?UTF-8?B?' . base64_encode('Site Base Online') . '?=';
+        $cab  = 'Date: ' . date('r') . "\r\n";
+        $cab .= "From: $nomeRemetente <" . REMETENTE . ">\r\n";
+        $cab .= "To: <$para>\r\n";
+        $cab .= "Reply-To: <$responderPara>\r\n";
+        $cab .= "Subject: $assunto\r\n";
+        $cab .= 'Message-ID: <' . bin2hex(random_bytes(12)) . '@baseonline.pt>' . "\r\n";
+        $cab .= "MIME-Version: 1.0\r\n";
+        $cab .= "Content-Type: text/plain; charset=UTF-8\r\n";
+        $cab .= "Content-Transfer-Encoding: base64\r\n";
+
+        $texto = chunk_split(base64_encode(str_replace("\n", "\r\n", str_replace("\r\n", "\n", $corpo))), 76, "\r\n");
+        fwrite($fp, $cab . "\r\n" . $texto . "\r\n.\r\n");
+        smtp_cmd($fp, null, 250);
+        fwrite($fp, "QUIT\r\n");
+        fclose($fp);
+        return true;
+    } catch (Exception $e) {
+        error_log('Formulário: ' . $e->getMessage());
+        @fclose($fp);
+        return false;
+    }
+}
+
