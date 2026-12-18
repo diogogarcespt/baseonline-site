@@ -3,4 +3,4 @@ deployment:
   tasks:
     - export DEPLOYPATH=/home/diogogar/baseonline.pt/
     - /bin/cp -R assets $DEPLOYPATH
-    - /bin/cp *.html *.php *.xml *.txt .htaccess $DEPLOYPATH
+    - /bin/cp *.html *.php *.xml *.txt *.ico .htaccess $DEPLOYPATH
