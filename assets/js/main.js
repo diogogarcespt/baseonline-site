@@ -351,3 +351,133 @@
   }, { threshold: 0.25 });
   videos.forEach(function (v) { io.observe(v); });
 })();
+
+/* ============================================================
+   Cookies: banner de consentimento + Google Analytics / Meta Pixel
+   Os scripts só são carregados depois de o visitante aceitar.
+   Para ativar, preenche os IDs abaixo.
+   ============================================================ */
+(function () {
+  var GA_ID = 'G-2XMRHJF8H8';
+  var PIXEL_ID = '';     // ex.: '123456789012345'
+  var KEY = 'bo_consent';
+  var VALIDADE = 182 * 24 * 60 * 60 * 1000; // 6 meses
+  var POLITICA = '/politica-de-privacidade.html#cookies';
+
+  // Se não houver nada para medir, não mostra banner nenhum
+  if (!GA_ID && !PIXEL_ID) {
+    document.querySelectorAll('[data-cookies]').forEach(function (b) { b.hidden = true; });
+    return;
+  }
+
+  function ler() {
+    try {
+      var c = JSON.parse(localStorage.getItem(KEY));
+      if (c && c.t && (Date.now() - c.t) < VALIDADE) return c;
+    } catch (e) {}
+    return null;
+  }
+  function guardar(stats, mkt) {
+    var c = { stats: !!stats, mkt: !!mkt, t: Date.now() };
+    try { localStorage.setItem(KEY, JSON.stringify(c)); } catch (e) {}
+    return c;
+  }
+  function apagarCookies(prefixos) {
+    var host = location.hostname.replace(/^www\./, '');
+    document.cookie.split(';').forEach(function (p) {
+      var nome = p.split('=')[0].trim();
+      if (!prefixos.some(function (x) { return nome.indexOf(x) === 0; })) return;
+      ['', '; domain=' + host, '; domain=.' + host].forEach(function (d) {
+        document.cookie = nome + '=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/' + d;
+      });
+    });
+  }
+
+  var gaOn = false, pxOn = false;
+  function carregarGA() {
+    if (!GA_ID || gaOn) return; gaOn = true;
+    var s = document.createElement('script');
+    s.async = true; s.src = 'https://www.googletagmanager.com/gtag/js?id=' + GA_ID;
+    document.head.appendChild(s);
+    window.dataLayer = window.dataLayer || [];
+    window.gtag = function () { dataLayer.push(arguments); };
+    gtag('js', new Date());
+    gtag('config', GA_ID, { anonymize_ip: true });
+  }
+  function carregarPixel() {
+    if (!PIXEL_ID || pxOn) return; pxOn = true;
+    !function (f, b, e, v, n, t, s) { if (f.fbq) return; n = f.fbq = function () { n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments); };
+      if (!f._fbq) f._fbq = n; n.push = n; n.loaded = !0; n.version = '2.0'; n.queue = []; t = b.createElement(e); t.async = !0;
+      t.src = v; s = b.getElementsByTagName(e)[0]; s.parentNode.insertBefore(t, s); }(window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js');
+    fbq('init', PIXEL_ID); fbq('track', 'PageView');
+  }
+  function aplicar(c, antes) {
+    if (c.stats) carregarGA();
+    if (c.mkt) carregarPixel();
+    // Se retirou um consentimento que tinha dado, apaga os cookies e recarrega a página
+    var retirou = antes && ((antes.stats && !c.stats) || (antes.mkt && !c.mkt));
+    if (!c.stats) apagarCookies(['_ga', '_gid']);
+    if (!c.mkt) apagarCookies(['_fbp', '_fbc']);
+    if (retirou) location.reload();
+  }
+
+  // ---------- Interface ----------
+  var el = document.createElement('div');
+  el.className = 'cookies';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-live', 'polite');
+  el.setAttribute('aria-label', 'Cookies');
+  el.hidden = true;
+  el.innerHTML =
+    '<div class="cookies__box">' +
+      '<p class="cookies__title">Cookies</p>' +
+      '<p class="cookies__text">Uso cookies para perceber como o site é usado' + (PIXEL_ID ? ' e para mostrar anúncios a quem o visitou' : '') +
+      '. Só os ativo se aceitares. <a href="' + POLITICA + '">Saber mais</a></p>' +
+      '<div class="cookies__prefs" hidden>' +
+        '<label class="cookies__opt"><input type="checkbox" checked disabled><span><strong>Necessários</strong>Guardam a tua escolha. Sempre ativos.</span></label>' +
+        (GA_ID ? '<label class="cookies__opt"><input type="checkbox" data-c="stats"><span><strong>Estatística</strong>Google Analytics: visitas e páginas mais vistas.</span></label>' : '') +
+        (PIXEL_ID ? '<label class="cookies__opt"><input type="checkbox" data-c="mkt"><span><strong>Marketing</strong>Pixel da Meta: anúncios a quem visitou o site.</span></label>' : '') +
+      '</div>' +
+      '<div class="cookies__actions">' +
+        '<button type="button" class="cookies__btn" data-a="recusar">Recusar</button>' +
+        '<button type="button" class="cookies__btn cookies__btn--ghost" data-a="definir">Personalizar</button>' +
+        '<button type="button" class="cookies__btn cookies__btn--ghost" data-a="guardar" hidden>Guardar escolha</button>' +
+        '<button type="button" class="cookies__btn cookies__btn--main" data-a="aceitar">Aceitar</button>' +
+      '</div>' +
+    '</div>';
+  document.body.appendChild(el);
+
+  var prefs = el.querySelector('.cookies__prefs');
+  var bDef = el.querySelector('[data-a="definir"]');
+  var bGuardar = el.querySelector('[data-a="guardar"]');
+  var cbStats = el.querySelector('[data-c="stats"]');
+  var cbMkt = el.querySelector('[data-c="mkt"]');
+
+  function abrir(comPrefs) {
+    var c = ler();
+    if (cbStats) cbStats.checked = !!(c && c.stats);
+    if (cbMkt) cbMkt.checked = !!(c && c.mkt);
+    prefs.hidden = !comPrefs; bDef.hidden = !!comPrefs; bGuardar.hidden = !comPrefs;
+    el.hidden = false;
+    requestAnimationFrame(function () { el.classList.add('is-open'); });
+  }
+  function fechar() { el.classList.remove('is-open'); setTimeout(function () { el.hidden = true; }, 250); }
+
+  el.addEventListener('click', function (e) {
+    var a = e.target.closest('[data-a]'); if (!a) return;
+    var antes = ler(), c;
+    switch (a.dataset.a) {
+      case 'aceitar': c = guardar(true, true); break;
+      case 'recusar': c = guardar(false, false); break;
+      case 'guardar': c = guardar(cbStats && cbStats.checked, cbMkt && cbMkt.checked); break;
+      case 'definir': abrir(true); return;
+    }
+    fechar(); aplicar(c, antes);
+  });
+  document.querySelectorAll('[data-cookies]').forEach(function (b) {
+    b.addEventListener('click', function () { abrir(true); });
+  });
+
+  var atual = ler();
+  if (atual) aplicar(atual, null); else abrir(false);
+})();
